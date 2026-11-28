@@ -8,12 +8,6 @@ using Xunit;
 
 namespace RatEyeTest
 {
-	// Keep the synthetic OCR cases from running concurrently
-	// with the existing screenshot fixtures.
-	[CollectionDefinition("Synthetic inspection OCR", DisableParallelization = true)]
-	public class SyntheticInspectionOcrCollection { }
-
-	[Collection("Synthetic inspection OCR")]
 	[SupportedOSPlatform("windows")]
 	public class InspectionMarkerTest
 	{
