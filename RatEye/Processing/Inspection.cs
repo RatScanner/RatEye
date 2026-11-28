@@ -160,32 +160,35 @@ namespace RatEye.Processing
 		{
 			SatisfyState(State.Default);
 
-			var marker = GetMarkerPosition(GetScaledMarker());
-			MarkerConfidence = marker.confidence;
-			MarkerPosition = marker.position;
+			var bestConfidence = double.NegativeInfinity;
+			MatchMarkerOrientations(_image, ProcessingConfig, scores =>
+			{
+				Cv2.MinMaxLoc(scores, out _, out var confidence, out _, out var position);
+				if (confidence <= bestConfidence) return;
+
+				bestConfidence = confidence;
+				MarkerConfidence = (float)confidence;
+				MarkerPosition = new Vector2(position);
+			});
 		}
 
-		/// <summary>
-		/// Identify the give marker inside the source
-		/// </summary>
-		/// <param name="marker">The marker template to identify</param>
-		/// <remarks>Provided marker has to be in RGB</remarks>
-		/// <returns>Confidence and position of the best match</returns>
-		private (float confidence, Vector2 position) GetMarkerPosition(Bitmap marker)
+		internal static void MatchMarkerOrientations(Bitmap image, Config.Processing processing, Action<Mat> readScores)
 		{
-			using var refMat = _image.ToMat();
-			using var tplMat = marker.ToMat(); // tpl = template
-			using var res = new Mat(refMat.Rows - tplMat.Rows + 1, refMat.Cols - tplMat.Cols + 1, MatType.CV_32FC1);
+			using var source = image.ToMat();
+			using var graySource = source.CvtColor(ColorConversionCodes.RGB2GRAY);
+			using var marker = GetScaledMarker(processing);
+			using var template = marker.ToMat();
+			using var grayTemplate = template.CvtColor(ColorConversionCodes.RGB2GRAY);
+			using var scores = new Mat(source.Rows - template.Rows + 1, source.Cols - template.Cols + 1, MatType.CV_32FC1);
 
-			// Gray scale both reference and template image
-			using var gref = refMat.CvtColor(ColorConversionCodes.RGB2GRAY);
-			using var gtpl = tplMat.CvtColor(ColorConversionCodes.RGB2GRAY);
+			Cv2.MatchTemplate(graySource, grayTemplate, scores, TemplateMatchModes.CCoeffNormed);
+			readScores(scores);
 
-			Cv2.MatchTemplate(gref, gtpl, res, TemplateMatchModes.CCoeffNormed);
-			//Cv2.Threshold(res, res, 0.8, 1.0, ThresholdTypes.Tozero);
-			Cv2.MinMaxLoc(res, out _, out var maxVal, out _, out var maxLoc);
-
-			return ((float)maxVal, new Vector2(maxLoc));
+			// The game has used both orientations of the same magnifier.
+			// Reuse the full-size score matrix for the second search.
+			Cv2.Flip(grayTemplate, grayTemplate, FlipMode.Y);
+			Cv2.MatchTemplate(graySource, grayTemplate, scores, TemplateMatchModes.CCoeffNormed);
+			readScores(scores);
 		}
 
 		private void ScanTitle()
@@ -198,11 +201,11 @@ namespace RatEye.Processing
 			}
 
 			// Compute title search box dimensions
+			using var scaledMarker = GetScaledMarker(ProcessingConfig);
 			var position = MarkerPosition;
-			position.X += GetHorizontalTitleSearchOffset();
+			position.X += (int)(scaledMarker.Width * InspectionConfig.HorizontalTitleSearchOffsetFactor);
 
 			// Find end of the title bar
-			var scaledMarker = GetScaledMarker();
 			var closeBtnCenterHeight = MarkerPosition.Y + (scaledMarker.Height / 2);
 			var lowC = InspectionConfig.CloseButtonColorLowerBound;
 			var upC = InspectionConfig.CloseButtonColorUpperBound;
@@ -317,21 +320,19 @@ namespace RatEye.Processing
 		/// </summary>
 		/// <remarks><see cref="Config.Processing.Scale"/> is already accounted for.</remarks>
 		/// <returns>A rescaled and alpha blended version of <see cref="Config.Processing.Inspection.Marker"/></returns>
-		private Bitmap GetScaledMarker()
+		private static Bitmap GetScaledMarker(Config.Processing processing)
 		{
-			var output = InspectionConfig.Marker.Rescale(InspectionConfig.MarkerItemScale * ProcessingConfig.Scale);
-			return output.TransparentToColor(InspectionConfig.MarkerBackgroundColor);
-		}
-
-		/// <summary>
-		/// Scaled horizontal offset of the inspection window title search box
-		/// <para>See <see cref="Config.Processing.Inspection.HorizontalTitleSearchOffsetFactor"/>.</para>
-		/// </summary>
-		/// <returns>The distance between the right edge of the marker and the beginning of the title search box</returns>
-		private int GetHorizontalTitleSearchOffset()
-		{
-			var width = GetScaledMarker().Width;
-			return (int)(width * InspectionConfig.HorizontalTitleSearchOffsetFactor);
+			var settings = processing.InspectionConfig;
+			var scaled = settings.Marker.Rescale(settings.MarkerItemScale * processing.Scale);
+			try
+			{
+				return scaled.TransparentToColor(settings.MarkerBackgroundColor);
+			}
+			finally
+			{
+				if (!ReferenceEquals(scaled, settings.Marker))
+					scaled.Dispose();
+			}
 		}
 
 		/// <summary>
