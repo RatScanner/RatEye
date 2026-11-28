@@ -190,8 +190,8 @@ namespace RatEye.Processing
 
 			Logger.LogDebugMat(source, "icon/source");
 
-			(string match, float confidence, Vector2 pos) staticResult = default;
-			(string match, float confidence, Vector2 pos) dynamicResult = default;
+			(string match, float confidence, Vector2 pos, int templateHeight) staticResult = default;
+			(string match, float confidence, Vector2 pos, int templateHeight) dynamicResult = default;
 
 			if (!IconConfig.UseStaticIcons)
 			{
@@ -218,17 +218,23 @@ namespace RatEye.Processing
 			if (!(result.confidence > _detectionConfidence)) return;
 
 			_rotated = rotated;
-			_itemPosition = (rotated ? new(result.pos.Y, result.pos.X) : result.pos) * _config.ProcessingConfig.Scale;
+			// Invert the counterclockwise rotation using the match's full height.
+			var position = rotated
+				? new Vector2(_scaledIcon.Width - result.pos.Y - result.templateHeight, result.pos.X)
+				: result.pos;
+			_itemPosition = position * _config.ProcessingConfig.Scale;
 			_detectionConfidence = result.confidence;
 			_item = _config.IconManager.GetItem(result.match);
 			_itemExtraInfo = _config.IconManager.GetItemExtraInfo(result.match);
 		}
 
-		private (string match, float confidence, Vector2 pos) TemplateMatchSub(Mat source, Dictionary<string, Mat> icons)
+		private (string match, float confidence, Vector2 pos, int templateHeight) TemplateMatchSub(
+			Mat source, Dictionary<string, Mat> icons)
 		{
 			var bestMatch = "";
 			var confidence = 0f;
 			var position = Vector2.Zero;
+			var templateHeight = 0;
 
 			Parallel.ForEach(icons, icon =>
 			{
@@ -242,12 +248,13 @@ namespace RatEye.Processing
 					confidence = (float)minVal;
 					bestMatch = icon.Key;
 					position = new Vector2(minLoc);
+					templateHeight = icon.Value.Rows;
 					//Logger.LogDebugMat(icon.Value, $"icon/conf-{confidence}.png");
 					//Logger.LogDebugMat(matches, $"icon/match-conf-{confidence}.png");
 				}
 			});
 
-			return (bestMatch, confidence, position);
+			return (bestMatch, confidence, position, templateHeight);
 		}
 
 		/// <summary>
