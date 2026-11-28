@@ -1,18 +1,24 @@
-name: tagged-release
+name: CI and NuGet release
 
 on:
+  pull_request:
+    branches: [master]
   push:
-    branches: [ master ]
+    branches: [master]
     tags:
-      - v*
-  workflow_dispatch:
-        
+      - 'v*'
+
+permissions:
+  contents: read
+
 jobs:
-  publish-nuget:
+  build:
     runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
@@ -22,16 +28,33 @@ jobs:
           dotnet-version: |
             7.0.410
             10.0.404
-      - name: Install dependencies
+      - name: Restore
         run: dotnet restore
+      - name: Build
+        run: dotnet build --no-restore
       - name: Test
-        run: dotnet test
+        run: dotnet test --no-build --no-restore
+      - name: Pack tagged version
+        id: pack
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = dotnet msbuild RatEye/RatEye.csproj -nologo -getProperty:PackageVersion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Release tag '$env:GITHUB_REF_NAME' must match package version 'v$version'."
+          }
+
+          $packageDir = Join-Path $env:RUNNER_TEMP 'RatEye-packages'
+          dotnet pack RatEye/RatEye.csproj -c Release --no-restore --include-symbols -p:SymbolPackageFormat=snupkg -p:GeneratePackageOnBuild=false --output $packageDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "package=$(Join-Path $packageDir "RatEye.$version.nupkg")" >> $env:GITHUB_OUTPUT
       - name: Publish to NuGet
-        uses: alirezanet/publish-nuget@v3.0.4
-        with:
-          PROJECT_FILE_PATH: RatEye/RatEye.csproj
-          TAG_COMMIT: true
-          TAG_FORMAT: v*
-          NUGET_KEY: ${{secrets.NUGET_API_KEY}}
-          NUGET_SOURCE: https://api.nuget.org
-          INCLUDE_SYMBOLS: true
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_PACKAGE: ${{ steps.pack.outputs.package }}
+        run: |
+          if (-not $env:NUGET_API_KEY) { throw 'NUGET_API_KEY is required to publish.' }
+          dotnet nuget push $env:NUGET_PACKAGE --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
