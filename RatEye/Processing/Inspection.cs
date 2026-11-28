@@ -73,7 +73,7 @@ namespace RatEye.Processing
 		}
 
 		/// <summary>
-		/// Detected item
+		/// Detected item, or <see langword="null"/> when no title was read
 		/// </summary>
 		public Item Item
 		{
@@ -225,6 +225,13 @@ namespace RatEye.Processing
 				width = Math.Min(width, tmpWidth);
 			}
 
+			// The marker offset or close-button padding can leave no visible title to crop.
+			if (width <= 0 || height <= 0)
+			{
+				Logger.LogDebug("Title search box has non-positive dimensions; skipping title scan.");
+				return;
+			}
+
 			// Crop image to title search box
 			var searchBox = _image.Crop(position.X, position.Y, width, height);
 
@@ -333,6 +340,8 @@ namespace RatEye.Processing
 		/// <returns>Item instance</returns>
 		private Item GetItem()
 		{
+			if (_title.Length == 0) return null;
+
 			var items = _config.RatStashDB.GetItems();
 			return items.Aggregate((i1, i2) =>
 			{
