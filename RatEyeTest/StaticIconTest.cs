@@ -46,6 +46,7 @@ namespace RatEyeTest
 			var expectedPath = Path.GetFullPath("Data/Icons/5448fee04bdc2dbc018b4567.png");
 			Assert.Equal(expectedPath, Path.GetFullPath(icon.IconPath));
 			Assert.True(icon.Rotated);
+			Assert.Equal(new Vector2(7, 6), icon.ItemPosition);
 		}
 
 		[Fact]
