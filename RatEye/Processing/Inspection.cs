@@ -164,15 +164,19 @@ namespace RatEye.Processing
 			MatchMarkerOrientations(_image, ProcessingConfig, scores =>
 			{
 				Cv2.MinMaxLoc(scores, out _, out var confidence, out _, out var position);
-				if (confidence <= bestConfidence) return;
+				if (confidence > bestConfidence)
+				{
+					bestConfidence = confidence;
+					MarkerConfidence = (float)confidence;
+					MarkerPosition = new Vector2(position);
+				}
 
-				bestConfidence = confidence;
-				MarkerConfidence = (float)confidence;
-				MarkerPosition = new Vector2(position);
+				// Preserve an accepted match with the configured marker.
+				return _markerConfidence < InspectionConfig.MarkerThreshold;
 			});
 		}
 
-		internal static void MatchMarkerOrientations(Bitmap image, Config.Processing processing, Action<Mat> readScores)
+		internal static void MatchMarkerOrientations(Bitmap image, Config.Processing processing, Func<Mat, bool> tryOtherOrientation)
 		{
 			using var source = image.ToMat();
 			using var graySource = source.CvtColor(ColorConversionCodes.RGB2GRAY);
@@ -182,13 +186,13 @@ namespace RatEye.Processing
 			using var scores = new Mat(source.Rows - template.Rows + 1, source.Cols - template.Cols + 1, MatType.CV_32FC1);
 
 			Cv2.MatchTemplate(graySource, grayTemplate, scores, TemplateMatchModes.CCoeffNormed);
-			readScores(scores);
+			if (!tryOtherOrientation(scores)) return;
 
 			// The game has used both orientations of the same magnifier.
 			// Reuse the full-size score matrix for the second search.
 			Cv2.Flip(grayTemplate, grayTemplate, FlipMode.Y);
 			Cv2.MatchTemplate(graySource, grayTemplate, scores, TemplateMatchModes.CCoeffNormed);
-			readScores(scores);
+			tryOtherOrientation(scores);
 		}
 
 		private void ScanTitle()

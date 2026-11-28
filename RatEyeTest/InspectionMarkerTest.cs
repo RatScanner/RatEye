@@ -8,6 +8,12 @@ using Xunit;
 
 namespace RatEyeTest
 {
+	// Keep the synthetic OCR cases from running concurrently
+	// with the existing screenshot fixtures.
+	[CollectionDefinition("Synthetic inspection OCR", DisableParallelization = true)]
+	public class SyntheticInspectionOcrCollection { }
+
+	[Collection("Synthetic inspection OCR")]
 	[SupportedOSPlatform("windows")]
 	public class InspectionMarkerTest
 	{
@@ -49,6 +55,25 @@ namespace RatEyeTest
 			Assert.Collection(engine.NewMultiInspection(image).Inspections,
 				inspection => AssertInspection(inspection, top, Croutons),
 				inspection => AssertInspection(inspection, bottom, Water));
+		}
+
+		[Fact]
+		public void SingleInspectionKeepsAcceptedConfiguredMarker()
+		{
+			var config = NewConfig();
+			using var legacyMarker = config.ProcessingConfig.InspectionConfig.Marker;
+			using var modifiedLegacyMarker = new Bitmap(legacyMarker);
+			using var mirroredMarker = new Bitmap(MirroredMarkerPath);
+			for (var x = 0; x < 4; x++)
+				modifiedLegacyMarker.SetPixel(x, 0, System.Drawing.Color.White);
+
+			var position = new Point(45, 12);
+			using var image = DrawInspections(config,
+				(modifiedLegacyMarker, position, Croutons.Name),
+				(mirroredMarker, new Point(90, 78), Water.Name));
+			var engine = new RatEyeEngine(config, Database.FromItems(new[] { Croutons, Water }));
+
+			AssertInspection(engine.NewInspection(image), position, Croutons);
 		}
 
 		[Fact]

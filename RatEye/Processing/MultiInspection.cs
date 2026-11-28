@@ -91,10 +91,13 @@ namespace RatEye.Processing
 			{
 				Cv2.Threshold(scores, scores, threshold, 1, ThresholdTypes.Binary);
 				using var nonZeroes = scores.FindNonZero();
-				if (nonZeroes.Empty()) return;
+				if (!nonZeroes.Empty())
+				{
+					nonZeroes.GetArray(out Point[] points);
+					positions.UnionWith(points);
+				}
 
-				nonZeroes.GetArray(out Point[] points);
-				positions.UnionWith(points);
+				return true;
 			});
 
 			_inspections = positions
