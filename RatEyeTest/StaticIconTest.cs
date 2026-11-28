@@ -1,7 +1,11 @@
 ﻿using System.Drawing;
 using System.IO;
+using System.Linq;
+using OpenCvSharp;
+using OpenCvSharp.Extensions;
 using RatEye;
 using Xunit;
+using Icon = RatEye.Processing.Icon;
 
 namespace RatEyeTest
 {
@@ -64,6 +68,43 @@ namespace RatEyeTest
 			var expectedPath = Path.GetFullPath("Data/Icons/590c311186f77424d1667482.png");
 			Assert.Equal(expectedPath, Path.GetFullPath(icon.IconPath));
 			Assert.False(icon.Rotated);
+		}
+
+		[Theory]
+		[InlineData(85, 87, false)]
+		[InlineData(85, 85, false)]
+		[InlineData(169, 87, true)]
+		public void ItemQHDWhenRescaledCaptureIsOnePixelShort(int width, int height, bool rotated)
+		{
+			var id = rotated ? "5448fee04bdc2dbc018b4567" : "590c311186f77424d1667482";
+			var engine = GetRatEyeEngine(Config.Processing.Resolution2Scale(2560, 1440),
+				GetItemDatabase().Filter(item => item.Id == id));
+			var slotSize = rotated ? new Vector2(1, 2) : Vector2.One;
+			using var template = engine.Config.IconManager.StaticIcons[slotSize].Values.Single().Clone();
+			if (rotated)
+				Cv2.Rotate(template, template, RotateFlags.Rotate90Clockwise);
+
+			using var rendered = template.Resize(new OpenCvSharp.Size(width, height), interpolation: InterpolationFlags.Linear);
+			using var capture = rendered.ToBitmap();
+			var icon = new Icon(capture, Vector2.Zero, new Vector2(width, height), engine.Config);
+
+			Assert.Equal(id, icon.Item?.Id);
+			Assert.InRange(icon.DetectionConfidence, 0.9f, 1f);
+			Assert.Equal(rotated, icon.Rotated);
+			Assert.Equal(Vector2.Zero, icon.ItemPosition);
+		}
+
+		[Fact]
+		public void ItemQHDWhenCaptureIsClippedPastRoundingMarginReturnsNoMatch()
+		{
+			var engine = GetRatEyeEngine(Config.Processing.Resolution2Scale(2560, 1440),
+				GetItemDatabase().Filter(item => item.Id == "590c311186f77424d1667482"));
+			// A highlighted box can be clipped at the image edge after its slot size has been determined.
+			using var capture = new Bitmap(80, 87, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+			var icon = new Icon(capture, Vector2.Zero, new Vector2(85, 87), engine.Config);
+
+			Assert.Null(icon.Item);
+			Assert.Equal(0f, icon.DetectionConfidence);
 		}
 
 		//[Fact]
