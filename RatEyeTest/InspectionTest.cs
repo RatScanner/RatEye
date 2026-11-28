@@ -27,7 +27,8 @@ namespace RatEyeTest
 		public void ItemFHDRussian()
 		{
 			var image = new Bitmap("TestData/FHD/Item_Russian.png");
-			ConductTest(1f, image, "61f7b234ea4ab34f2f59c3ec", Language.Russian, 0.7f);
+			// The fixture shows the shorter AK-74 title captured in-game.
+			ConductTest(1f, image, "5649b1c04bdc2d16268b457c", Language.Russian, 0.7f);
 		}
 
 		[Fact]

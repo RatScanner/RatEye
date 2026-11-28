@@ -1,5 +1,4 @@
 ﻿using OpenCvSharp;
-using OpenCvSharp.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -86,45 +85,26 @@ namespace RatEye.Processing
 		{
 			SatisfyState(State.Default);
 
-			var markers = GetMarkerPositions(GetScaledMarker());
 			var threshold = InspectionConfig.MarkerThreshold;
-			_inspections = markers.Select(marker => new Inspection(_image, _config, marker, threshold)).ToList();
-		}
+			var positions = new HashSet<Point>();
+			Inspection.MatchMarkerOrientations(_image, ProcessingConfig, scores =>
+			{
+				Cv2.Threshold(scores, scores, threshold, 1, ThresholdTypes.Binary);
+				using var nonZeroes = scores.FindNonZero();
+				if (!nonZeroes.Empty())
+				{
+					nonZeroes.GetArray(out Point[] points);
+					positions.UnionWith(points);
+				}
 
-		/// <summary>
-		/// Identify the give marker inside the source
-		/// </summary>
-		/// <param name="marker">The marker template to identify</param>
-		/// <remarks>Provided marker has to be in RGB</remarks>
-		/// <returns>List of markers which confidence is above <see cref="Config.Processing.Inspection.MarkerThreshold"/></returns>
-		private List<Vector2> GetMarkerPositions(Bitmap marker)
-		{
-			using var refMat = _image.ToMat();
-			using var tplMat = marker.ToMat(); // tpl = template
-			using var res = new Mat(refMat.Rows - tplMat.Rows + 1, refMat.Cols - tplMat.Cols + 1, MatType.CV_32FC1);
+				return true;
+			});
 
-			// Gray scale both reference and template image
-			using var gref = refMat.CvtColor(ColorConversionCodes.RGB2GRAY);
-			using var gtpl = tplMat.CvtColor(ColorConversionCodes.RGB2GRAY);
-
-			Cv2.MatchTemplate(gref, gtpl, res, TemplateMatchModes.CCoeffNormed);
-			Cv2.Threshold(res, res, InspectionConfig.MarkerThreshold, 1, ThresholdTypes.Binary);
-			var nonZeroes = res.FindNonZero();
-			if (nonZeroes.Empty()) return new List<Vector2>();
-
-			nonZeroes.GetArray(out Point[] points);
-			return points.Select(point => new Vector2(point)).ToList();
-		}
-
-		/// <summary>
-		/// Generate a marker bitmap
-		/// </summary>
-		/// <remarks><see cref="Config.Processing.Scale"/> is already accounted for.</remarks>
-		/// <returns>A rescaled and alpha blended version of <see cref="Config.Processing.Inspection.Marker"/></returns>
-		private Bitmap GetScaledMarker()
-		{
-			var output = InspectionConfig.Marker.Rescale(InspectionConfig.MarkerItemScale * ProcessingConfig.Scale);
-			return output.TransparentToColor(InspectionConfig.MarkerBackgroundColor);
+			_inspections = positions
+				.OrderBy(point => point.Y)
+				.ThenBy(point => point.X)
+				.Select(point => new Inspection(_image, _config, new Vector2(point), threshold))
+				.ToList();
 		}
 	}
 }

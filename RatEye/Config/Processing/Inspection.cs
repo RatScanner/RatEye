@@ -15,7 +15,7 @@ namespace RatEye
 			public class Inspection
 			{
 				/// <summary>
-				/// Marker bitmap to identify regions of interest. This should be a cropped image of the magnifier icon
+				/// Cropped magnifier icon used to find inspection windows in either horizontal orientation.
 				/// </summary>
 				public Bitmap Marker = new Bitmap(new MemoryStream(Resources.icon_search));
 
