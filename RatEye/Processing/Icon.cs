@@ -186,6 +186,15 @@ namespace RatEye.Processing
 
 			// NOTE The source image is scaled hence all outgoing pixel values need to be adjusted accordingly
 			using var source = _scaledIcon.ToMat();
+			var iconSlotSize = IconSlotSize();
+
+			// Templates include a border pixel that can be lost when rescaling a capture.
+			// Pad the far edges to preserve the capture origin and avoid stretching its pixels.
+			var padRight = source.Width == Convert.ToInt32(iconSlotSize.X * ProcessingConfig.BaseSlotSize) ? 1 : 0;
+			var padBottom = source.Height == Convert.ToInt32(iconSlotSize.Y * ProcessingConfig.BaseSlotSize) ? 1 : 0;
+			if (padRight > 0 || padBottom > 0)
+				Cv2.CopyMakeBorder(source, source, 0, padBottom, 0, padRight, BorderTypes.Replicate);
+
 			if (rotated) Cv2.Rotate(source, source, RotateFlags.Rotate90Counterclockwise);
 
 			Logger.LogDebugMat(source, "icon/source");
@@ -201,7 +210,6 @@ namespace RatEye.Processing
 			}
 
 			var iconManager = _config.IconManager;
-			var iconSlotSize = IconSlotSize();
 			var slotSize = rotated ? new Vector2(iconSlotSize.Y, iconSlotSize.X) : iconSlotSize;
 			if (IconConfig.UseStaticIcons)
 			{
@@ -220,7 +228,7 @@ namespace RatEye.Processing
 			_rotated = rotated;
 			// Invert the counterclockwise rotation using the match's full height.
 			var position = rotated
-				? new Vector2(_scaledIcon.Width - result.pos.Y - result.templateHeight, result.pos.X)
+				? new Vector2(source.Height - result.pos.Y - result.templateHeight, result.pos.X)
 				: result.pos;
 			_itemPosition = position * _config.ProcessingConfig.Scale;
 			_detectionConfidence = result.confidence;
@@ -235,10 +243,15 @@ namespace RatEye.Processing
 			var confidence = 0f;
 			var position = Vector2.Zero;
 			var templateHeight = 0;
+			var sourceSize = source.Size();
 
 			Parallel.ForEach(icons, icon =>
 			{
-				using var matches = source.MatchTemplate(icon.Value, TemplateMatchModes.SqDiffNormed);
+				var template = icon.Value;
+				var templateSize = template.Size();
+				if (templateSize.Width > sourceSize.Width || templateSize.Height > sourceSize.Height) return;
+
+				using var matches = source.MatchTemplate(template, TemplateMatchModes.SqDiffNormed);
 				matches.MinMaxLoc(out var minVal, out _, out var minLoc, out _);
 
 				lock (_sync)
@@ -248,7 +261,7 @@ namespace RatEye.Processing
 					confidence = (float)minVal;
 					bestMatch = icon.Key;
 					position = new Vector2(minLoc);
-					templateHeight = icon.Value.Rows;
+					templateHeight = templateSize.Height;
 					//Logger.LogDebugMat(icon.Value, $"icon/conf-{confidence}.png");
 					//Logger.LogDebugMat(matches, $"icon/match-conf-{confidence}.png");
 				}

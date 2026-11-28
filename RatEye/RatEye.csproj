@@ -19,6 +19,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="RatEyeTest" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
 		<PackageReference Include="OpenCvSharp4.Extensions" Version="4.9.0.20240103" />
 		<PackageReference Include="OpenCvSharp4.Windows" Version="4.9.0.20240103" />
